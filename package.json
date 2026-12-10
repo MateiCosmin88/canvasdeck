@@ -1,7 +1,7 @@
 {
   "name": "canvasdeck",
   "productName": "CanvasDeck",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Run Claude Code, Codex and shells side by side on an infinite canvas, with notes and live cards stored as plain files.",
   "main": "src/main.js",
   "scripts": {

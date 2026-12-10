@@ -52,19 +52,22 @@ jobs:
       - if: steps.ver.outputs.exists == 'false'
         run: npm ci
 
-      - name: Build installer and publish GitHub release
+      - name: Build installer
         if: steps.ver.outputs.exists == 'false'
-        run: npx electron-builder --publish always
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --publish never
 
-      - name: Publish the release (draft -> latest)
+      - name: Publish GitHub release
         if: steps.ver.outputs.exists == 'false'
         shell: bash
-        run: |
-          v="v${{ steps.ver.outputs.version }}"
-          gh release view "$v" --json assets --jq '.assets[].name'
-          gh release view "$v" --json assets --jq '.assets[].name' | grep -qx latest.yml
-          gh release edit "$v" --draft=false --latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v="v${{ steps.ver.outputs.version }}"
+          # remove leftover drafts from earlier failed runs
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft) | .id' | while read id; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          ls -la dist
+          test -f dist/latest.yml
+          gh release create "$v" dist/*.exe dist/*.exe.blockmap dist/latest.yml \
+            --title "CanvasDeck $v" --notes "Windows installer: download CanvasDeck-Setup-${{ steps.ver.outputs.version }}.exe below. Installed copies update automatically." --latest
