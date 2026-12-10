@@ -1,13 +1,13 @@
 {
   "name": "canvasdeck",
   "productName": "CanvasDeck",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Run Claude Code, Codex and shells side by side on an infinite canvas, with notes and live cards stored as plain files.",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis --x64",
-    "release": "electron-builder --win nsis --x64 --publish always"
+    "dist": "electron-builder",
+    "release": "electron-builder --publish always"
   },
   "license": "MIT",
   "dependencies": {
@@ -69,9 +69,5 @@
     ]
   },
   "author": "Cosmin Matei",
-  "homepage": "https://github.com/MateiCosmin88/canvasdeck",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/MateiCosmin88/canvasdeck.git"
-  }
+  "homepage": "https://github.com/MateiCosmin88/canvasdeck"
 }
