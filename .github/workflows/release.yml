@@ -1,24 +1,59 @@
 name: Build & release Windows installer
 
+# Runs when package.json changes on main (i.e. a version bump), or manually.
+# Creates tag v<version> if it doesn't exist yet, builds the installer and publishes the release.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['package.json']
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read version
+        id: ver
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if git rev-parse "v$v" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Already released
+        if: steps.ver.outputs.exists == 'true'
+        shell: bash
+        run: echo "v${{ steps.ver.outputs.version }} already released - bump the version in package.json to publish an update."
+
+      - name: Create tag
+        if: steps.ver.outputs.exists == 'false'
+        shell: bash
+        run: |
+          git tag "v${{ steps.ver.outputs.version }}"
+          git push origin "v${{ steps.ver.outputs.version }}"
+
       - uses: actions/setup-node@v4
+        if: steps.ver.outputs.exists == 'false'
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+
+      - if: steps.ver.outputs.exists == 'false'
+        run: npm ci
+
       - name: Build installer and publish GitHub release
+        if: steps.ver.outputs.exists == 'false'
         run: npx electron-builder --win nsis --x64 --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

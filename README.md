@@ -12,8 +12,8 @@ The app checks for updates on launch and every hour, downloads them in the backg
 ## Releasing an update
 
 1. Bump `version` in `package.json` (e.g. `1.0.1`).
-2. Commit, then tag and push: `git tag v1.0.1 && git push --follow-tags`.
-3. GitHub Actions builds the installer on Windows and publishes the release; installed apps pick it up automatically.
+2. Commit and push to `main`.
+3. GitHub Actions creates tag `v1.0.1`, builds the installer on Windows and publishes the release; installed apps pick it up automatically.
 
 ## Run from source
 
