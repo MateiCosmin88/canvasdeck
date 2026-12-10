@@ -1,0 +1,72 @@
+# CanvasDeck
+
+A Morphy-style desktop app: run Claude Code, Codex and plain shells side by side on an infinite canvas, next to markdown notes and live "cards" (mini-apps your agents build). Everything is stored as plain files in a vault folder.
+
+## Install (Windows)
+
+Download `CanvasDeck-Setup-x.y.z.exe` from the [latest release](https://github.com/MateiCosmin88/canvasdeck/releases/latest) and run it.
+Windows SmartScreen may warn that the app is unrecognised (it isn't code-signed): click **More info → Run anyway**.
+
+The app checks for updates on launch and every hour, downloads them in the background, and shows **Restart & update** when one is ready.
+
+## Releasing an update
+
+1. Bump `version` in `package.json` (e.g. `1.0.1`).
+2. Commit, then tag and push: `git tag v1.0.1 && git push --follow-tags`.
+3. GitHub Actions builds the installer on Windows and publishes the release; installed apps pick it up automatically.
+
+## Run from source
+
+1. Install Node.js 20 or newer.
+2. Install the agents you want and sign in once in a normal terminal:
+   - `npm install -g @anthropic-ai/claude-code`, then run `claude` and log in
+   - `npm install -g @openai/codex`, then run `codex` and log in
+3. In this folder, run:
+   ```
+   npm install
+   npm start
+   ```
+4. Optional: `npm run dist` builds the installer locally into `dist/` (on Windows).
+
+Terminals use `@lydell/node-pty`, which ships prebuilt binaries, so you don't need Visual Studio build tools.
+
+## Using it
+
+| Action | How |
+|---|---|
+| Pan | Drag empty space, or scroll |
+| Zoom | Ctrl + scroll, or the − / + buttons |
+| New agent | **＋ Agent**: pick Claude Code, Codex or Shell, plus an optional project folder |
+| New note | **＋ Note**, or double-click empty space. Click ✎ / 👁 to switch between editing and preview. |
+| New live card | **＋ Card**: describe a mini-app. An agent opens beside it and writes `cards/<name>.html`, and the card reloads every time the file is saved. |
+| Change a card | 🛠 on the card opens an agent with your requested change |
+| Rename a panel | Double-click its title |
+| Full screen | ⤢ (Esc to restore) |
+| Copy / paste in a terminal | Ctrl+Shift+C / Ctrl+Shift+V |
+| Restart an agent | ↻ |
+
+The sidebar lists your canvases and agents. Click an agent to jump to it.
+
+## Vault layout
+
+By default the vault is `Documents\CanvasDeck Vault`. Use **Change vault…** to pick a different folder.
+
+```
+canvases/<name>.json   layout of each canvas (panel positions, agent, folder)
+notes/<id>.md          notes
+cards/<name>.html      live cards
+```
+
+Closing a panel removes it from the canvas but leaves its file in the vault.
+
+## Code map
+
+- `src/main.js`: window, vault file access (restricted to the vault folder), pty terminals, and the watcher on the cards folder
+- `src/preload.js`: the IPC bridge (`window.api`)
+- `src/renderer/app.js`: canvas, panels, terminals (xterm.js), notes (marked), cards (sandboxed iframes)
+
+## Known limits
+
+- Agents restart fresh when you reopen a canvas. Run `claude --continue` inside the panel to resume the last session.
+- Agents aren't isolated with git worktrees, so two agents working in the same repo can edit the same files.
+- Terminal text selection can be slightly off when zoomed away from 100%. Use ⤢ for precise work.

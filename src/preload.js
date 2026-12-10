@@ -1,0 +1,26 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  vaultGet: () => ipcRenderer.invoke('vault:get'),
+  vaultChoose: () => ipcRenderer.invoke('vault:choose'),
+  pickFolder: () => ipcRenderer.invoke('dialog:folder'),
+  canvasList: () => ipcRenderer.invoke('canvas:list'),
+  read: (rel) => ipcRenderer.invoke('file:read', rel),
+  write: (rel, content) => ipcRenderer.invoke('file:write', rel, content),
+  exists: (rel) => ipcRenderer.invoke('file:exists', rel),
+  fileUrl: (rel) => ipcRenderer.invoke('file:url', rel),
+  absPath: (rel) => ipcRenderer.invoke('file:abs', rel),
+  reveal: (p) => ipcRenderer.invoke('file:reveal', p),
+  ptyCreate: (opts) => ipcRenderer.invoke('pty:create', opts),
+  ptyWrite: (id, d) => ipcRenderer.send('pty:write', id, d),
+  ptyResize: (id, c, r) => ipcRenderer.send('pty:resize', id, c, r),
+  ptyKill: (id) => ipcRenderer.send('pty:kill', id),
+  onPtyData: (cb) => ipcRenderer.on('pty:data', (_e, id, d) => cb(id, d)),
+  onPtyExit: (cb) => ipcRenderer.on('pty:exit', (_e, id, code) => cb(id, code)),
+  version: () => ipcRenderer.invoke('app:version'),
+  updateGet: () => ipcRenderer.invoke('update:get'),
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateInstall: () => ipcRenderer.invoke('update:install'),
+  onUpdate: (cb) => ipcRenderer.on('update:status', (_e, s) => cb(s)),
+  onCardChanged: (cb) => ipcRenderer.on('card:changed', (_e, rel) => cb(rel)),
+});

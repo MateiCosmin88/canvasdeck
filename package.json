@@ -1,0 +1,77 @@
+{
+  "name": "canvasdeck",
+  "productName": "CanvasDeck",
+  "version": "1.0.0",
+  "description": "Run Claude Code, Codex and shells side by side on an infinite canvas, with notes and live cards stored as plain files.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64",
+    "release": "electron-builder --win nsis --x64 --publish always"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@lydell/node-pty": "1.2.0-beta.18",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "electron-updater": "^6.8.11",
+    "marked": "^18.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "dev.mateicosmin.canvasdeck",
+    "productName": "CanvasDeck",
+    "copyright": "Copyright \u00a9 2026 Cosmin Matei",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/@lydell/**"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "CanvasDeck-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "CanvasDeck",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "MateiCosmin88",
+        "repo": "canvasdeck",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "author": "Cosmin Matei",
+  "homepage": "https://github.com/MateiCosmin88/canvasdeck",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MateiCosmin88/canvasdeck.git"
+  }
+}

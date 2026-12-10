@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; frame-src file:;" />
+  <title>CanvasDeck</title>
+  <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="brand">◆ CanvasDeck</div>
+    <div class="section-title">Canvases <button id="newCanvas" title="New canvas">+</button></div>
+    <ul id="canvasList"></ul>
+    <div class="section-title">Running</div>
+    <ul id="runningList"></ul>
+    <div class="vault">
+      <div class="section-title">Vault</div>
+      <div id="vaultPath" title="Click to open in Explorer"></div>
+      <button id="changeVault">Change vault…</button>
+      <div id="updateBox">
+        <span id="version"></span> · <a href="#" id="checkUpdate">Check for updates</a>
+        <div id="updateMsg"></div>
+      </div>
+    </div>
+  </aside>
+
+  <main id="stage">
+    <div id="toolbar">
+      <button data-add="agent">＋ Agent</button>
+      <button data-add="note">＋ Note</button>
+      <button data-add="card">＋ Card</button>
+      <span class="sep"></span>
+      <button id="zoomOut">−</button>
+      <span id="zoomLabel">100%</span>
+      <button id="zoomIn">+</button>
+      <button id="zoomReset" title="Reset view">⌂</button>
+      <span id="canvasName"></span>
+    </div>
+    <div id="viewport"><div id="world"></div></div>
+    <div id="hint">Drag empty space to pan · Ctrl+scroll to zoom · Double-click empty space for a note</div>
+  </main>
+
+  <div id="updateBanner" hidden>
+    <span id="updateBannerText"></span>
+    <button id="restartUpdate" class="primary">Restart &amp; update</button>
+    <button id="laterUpdate">Later</button>
+  </div>
+  <div id="maxLayer"></div>
+  <div id="modal" hidden><form id="modalForm"></form></div>
+
+  <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="../../node_modules/marked/lib/marked.umd.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
