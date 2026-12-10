@@ -19,7 +19,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -43,7 +43,7 @@ jobs:
           git tag "v${{ steps.ver.outputs.version }}"
           git push origin "v${{ steps.ver.outputs.version }}"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         if: steps.ver.outputs.exists == 'false'
         with:
           node-version: 22
@@ -55,5 +55,16 @@ jobs:
       - name: Build installer and publish GitHub release
         if: steps.ver.outputs.exists == 'false'
         run: npx electron-builder --win nsis --x64 --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the release (draft -> latest)
+        if: steps.ver.outputs.exists == 'false'
+        shell: bash
+        run: |
+          v="v${{ steps.ver.outputs.version }}"
+          gh release view "$v" --json assets --jq '.assets[].name'
+          gh release view "$v" --json assets --jq '.assets[].name' | grep -qx latest.yml
+          gh release edit "$v" --draft=false --latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
