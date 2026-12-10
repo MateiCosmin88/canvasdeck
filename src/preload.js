@@ -22,5 +22,12 @@ contextBridge.exposeInMainWorld('api', {
   updateCheck: () => ipcRenderer.invoke('update:check'),
   updateInstall: () => ipcRenderer.invoke('update:install'),
   onUpdate: (cb) => ipcRenderer.on('update:status', (_e, s) => cb(s)),
+  agentsList: () => ipcRenderer.invoke('agents:list'),
+  ptySend: (id, text) => ipcRenderer.invoke('pty:send', id, text),
+  ptyTail: (id, lines) => ipcRenderer.invoke('pty:tail', id, lines),
+  ptyActivity: () => ipcRenderer.invoke('pty:activity'),
+  assistantDir: () => ipcRenderer.invoke('assistant:dir'),
+  onDeckOp: (cb) => ipcRenderer.on('deck:op', (_e, reqId, op, caller) => cb(reqId, op, caller)),
+  deckResult: (reqId, result) => ipcRenderer.send('deck:op-result', reqId, result),
   onCardChanged: (cb) => ipcRenderer.on('card:changed', (_e, rel) => cb(rel)),
 });

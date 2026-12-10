@@ -47,6 +47,27 @@ Terminals use `@lydell/node-pty`, which ships prebuilt binaries, so you don't ne
 
 The sidebar lists your canvases and agents. Click an agent to jump to it.
 
+## Agents
+
+Claude Code, Codex, Gemini CLI, GitHub Copilot, Grok, OpenCode, Antigravity, Ollama (local, through `codex --oss`), a plain shell, or any **custom command** (e.g. `aider`, `ollama run llama3`). Each one needs its own CLI installed and signed in once.
+
+## Assistant & the `deck` command
+
+**✦ Assistant** opens an agent (Claude by default; Shift+click to choose another) that knows how to control CanvasDeck. Ask it to start other agents, hand them tasks, wait for them, build cards, write notes or arrange the canvas.
+
+It does this with `deck`, a small CLI that every terminal inside CanvasDeck has on its PATH, so any agent (or you) can use it:
+
+```
+deck status                      # panels, ids, working/idle
+deck spawn claude --cwd C:\code\app --prompt "fix the failing tests"
+deck send <id> "now update the README"
+deck wait <id>; deck read <id>
+deck card "Sprint board"         # prints the HTML file path to write
+deck note "Plan" --text "# Plan\n- …"
+```
+
+`deck` talks to the app through files in `%APPDATA%\CanvasDeck\bridge` (no network port). Agents keep running in the background when you switch canvases.
+
 ## Vault layout
 
 By default the vault is `Documents\CanvasDeck Vault`. Use **Change vault…** to pick a different folder.

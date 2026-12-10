@@ -53,9 +53,6 @@ button:hover { border-color: var(--accent); }
 .panel-body { flex: 1; position: relative; min-height: 0; }
 .resize { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize;
   background: linear-gradient(135deg, transparent 50%, var(--line) 50%); }
-.panel[data-kind="agent"] { --kind: var(--shell); }
-.panel[data-agent="claude"] { --kind: var(--claude); }
-.panel[data-agent="codex"] { --kind: var(--codex); }
 .panel[data-kind="note"] { --kind: var(--note); }
 .panel[data-kind="card"] { --kind: var(--card); }
 .panel.exited .dot { background: transparent; border: 1px solid var(--muted); }
@@ -97,3 +94,8 @@ button:hover { border-color: var(--accent); }
   background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
 #updateBanner[hidden] { display: none; }
 #updateBanner .primary { background: var(--accent); color: #0f1115; border-color: var(--accent); }
+
+/* assistant */
+.assistant-btn { color: var(--accent); border-color: #33467c; }
+.panel.assistant { border-color: #33467c; }
+.panel.assistant .panel-head { background: linear-gradient(90deg, #1e2540, var(--head)); }

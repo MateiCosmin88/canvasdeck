@@ -4,9 +4,14 @@ const viewport = $('#viewport');
 const world = $('#world');
 const maxLayer = $('#maxLayer');
 
-const AGENTS = { claude: 'Claude Code', codex: 'Codex', shell: 'Shell' };
+let AGENTS = { claude: 'Claude Code', codex: 'Codex', shell: 'Shell' }; // id -> name (loaded from main)
+let AGENT_COLORS = {};
+const BUILDERS = ['claude', 'codex', 'gemini', 'copilot', 'opencode'];
+const builderOptions = () => Object.fromEntries(BUILDERS.filter((k) => AGENTS[k]).map((k) => [k, AGENTS[k]]));
 const state = { canvas: null, view: { x: 0, y: 0, z: 1 }, panels: new Map() }; // id -> {model, el, ...}
 const sessions = new Map(); // pty session id -> panel id
+const allPanels = new Map(); // every live panel on every opened canvas (agents keep running in the background)
+const canvasCache = new Map(); // canvas name -> { panels: Map, view }
 let topZ = 1;
 let vaultDir = '';
 
@@ -39,15 +44,27 @@ async function refreshCanvasList() {
 async function openCanvas(name) {
   if (state.canvas) await saveNow();
   if (maxLayer.firstChild) world.appendChild(maxLayer.firstChild);
-  for (const id of [...state.panels.keys()]) removePanel(id, { keepFile: true, silent: true });
+  // Park the current canvas: detach its panels but keep terminals running.
+  if (state.canvas) {
+    for (const p of state.panels.values()) p.el.remove();
+    canvasCache.set(state.canvas, { panels: state.panels, view: state.view });
+  }
   state.canvas = name;
   try { localStorage.setItem('lastCanvas', name); } catch {}
-  const raw = await api.read(`canvases/${name}.json`);
-  const data = raw ? JSON.parse(raw) : { view: { x: 0, y: 0, z: 1 }, panels: [] };
-  state.view = data.view || { x: 0, y: 0, z: 1 };
-  applyView();
-  for (const m of data.panels) await addPanel(m);
-  if (!raw) await api.write(`canvases/${name}.json`, JSON.stringify({ view: state.view, panels: [] }));
+  const cached = canvasCache.get(name);
+  if (cached) {
+    state.panels = cached.panels; state.view = cached.view;
+    applyView();
+    for (const p of state.panels.values()) { world.appendChild(p.el); p.term && requestAnimationFrame(() => { try { p.fit.fit(); } catch {} }); }
+  } else {
+    state.panels = new Map();
+    const raw = await api.read(`canvases/${name}.json`);
+    const data = raw ? JSON.parse(raw) : { view: { x: 0, y: 0, z: 1 }, panels: [] };
+    state.view = data.view || { x: 0, y: 0, z: 1 };
+    applyView();
+    for (const m of data.panels) await addPanel(m);
+    if (!raw) await api.write(`canvases/${name}.json`, JSON.stringify({ view: state.view, panels: [] }));
+  }
   $('#canvasName').textContent = name;
   refreshCanvasList();
   refreshRunning();
@@ -112,7 +129,8 @@ async function addPanel(model, opts = {}) {
   const el = document.createElement('div');
   el.className = 'panel';
   el.dataset.kind = model.kind;
-  if (model.agent) el.dataset.agent = model.agent;
+  if (model.agent) { el.dataset.agent = model.agent; el.style.setProperty('--kind', AGENT_COLORS[model.agent] || 'var(--shell)'); }
+  if (model.assistant) el.classList.add('assistant');
   el.innerHTML = `
     <div class="panel-head">
       <span class="dot"></span><span class="title"></span><span class="sub"></span>
@@ -122,8 +140,9 @@ async function addPanel(model, opts = {}) {
     <div class="resize"></div>`;
   el.querySelector('.title').textContent = model.title;
   world.appendChild(el);
-  const p = { model, el, body: el.querySelector('.panel-body'), actions: el.querySelector('.actions') };
+  const p = { model, el, body: el.querySelector('.panel-body'), actions: el.querySelector('.actions'), canvas: state.canvas };
   state.panels.set(model.id, p);
+  allPanels.set(model.id, p);
   place(p);
   wireFrame(p);
   if (model.kind === 'agent') mountAgent(p, opts.prompt);
@@ -205,13 +224,15 @@ addEventListener('keydown', (e) => {
 maxLayer.addEventListener('mousedown', (e) => { if (e.target === maxLayer) toggleMax([...state.panels.values()].find((p) => p.el === maxLayer.firstChild)); });
 
 function removePanel(id, { silent = false } = {}) {
-  const p = state.panels.get(id);
+  const p = allPanels.get(id);
   if (!p) return;
+  canvasCache.get(p.canvas)?.panels.delete(id);
   if (p.session) { api.ptyKill(p.session); sessions.delete(p.session); }
   p.resizeObs?.disconnect();
   p.term?.dispose();
   p.el.remove();
   state.panels.delete(id);
+  allPanels.delete(id);
   if (!silent) { saveCanvas(); refreshRunning(); }
 }
 
@@ -257,13 +278,13 @@ function startSession(p, prompt) {
   sessions.set(p.session, p.model.id);
   api.ptyCreate({
     id: p.session, cwd: p.model.cwd || vaultDir, cols: p.term.cols, rows: p.term.rows,
-    agent: p.model.agent === 'shell' ? null : p.model.agent, prompt,
+    agent: p.model.agent, command: p.model.command, prompt,
   });
   refreshRunning();
 }
-api.onPtyData((sid, data) => { const p = state.panels.get(sessions.get(sid)); p?.term.write(data); });
+api.onPtyData((sid, data) => { const p = allPanels.get(sessions.get(sid)); p?.term.write(data); });
 api.onPtyExit((sid, code) => {
-  const p = state.panels.get(sessions.get(sid));
+  const p = allPanels.get(sessions.get(sid));
   sessions.delete(sid);
   if (!p || p.session !== sid) return;
   p.session = null;
@@ -275,16 +296,20 @@ api.onPtyExit((sid, code) => {
 async function createAgent(preset = {}) {
   const res = preset.agent ? preset : await modal('New agent', [
     { name: 'agent', label: 'Agent', type: 'select', options: AGENTS, value: 'claude' },
+    { name: 'command', label: 'Command (only for "Custom command…", e.g. aider or ollama run llama3)', type: 'text', value: '' },
     { name: 'cwd', label: 'Project folder (empty = vault)', type: 'folder', value: '' },
     { name: 'title', label: 'Title', type: 'text', value: '' },
   ]);
   if (!res) return;
+  if (!AGENTS[res.agent]) return { error: 'Unknown agent: ' + res.agent };
+  if (res.agent === 'custom' && !res.command) return { error: 'Custom agent needs a command' };
   const w = preset.w || 720, h = preset.h || 460;
   const pos = preset.x != null ? preset : centerSpot(w, h);
   const folderName = res.cwd ? res.cwd.split(/[\\/]/).filter(Boolean).pop() : '';
   return addPanel({
-    id: uid(), kind: 'agent', agent: res.agent, cwd: res.cwd || '',
-    title: res.title || AGENTS[res.agent] + (folderName ? ' · ' + folderName : ''),
+    id: uid(), kind: 'agent', agent: res.agent, cwd: res.cwd || '', command: res.command || undefined,
+    assistant: preset.assistant || undefined,
+    title: res.title || (res.agent === 'custom' ? res.command : AGENTS[res.agent]) + (folderName ? ' · ' + folderName : ''),
     x: pos.x, y: pos.y, w, h,
   }, { prompt: preset.prompt });
 }
@@ -355,7 +380,7 @@ async function createCard() {
   const res = await modal('New live card', [
     { name: 'name', label: 'Name', type: 'text', value: '' },
     { name: 'desc', label: 'Describe the mini-app (dashboard, tracker, tool…)', type: 'textarea', value: '' },
-    { name: 'builder', label: 'Built by', type: 'select', options: { claude: 'Claude Code', codex: 'Codex' }, value: 'claude' },
+    { name: 'builder', label: 'Built by', type: 'select', options: builderOptions(), value: 'claude' },
   ]);
   if (!res || !res.desc.trim()) return;
   let base = slug(res.name || res.desc.split(' ').slice(0, 4).join(' ')), file = `${base}.html`, n = 2;
@@ -371,7 +396,7 @@ async function createCard() {
 async function editCard(p) {
   const res = await modal('Change card', [
     { name: 'desc', label: 'What should change?', type: 'textarea', value: '' },
-    { name: 'builder', label: 'Agent', type: 'select', options: { claude: 'Claude Code', codex: 'Codex' }, value: 'claude' },
+    { name: 'builder', label: 'Agent', type: 'select', options: builderOptions(), value: 'claude' },
   ]);
   if (!res || !res.desc.trim()) return;
   const fileName = p.model.file.replace('cards/', '');
@@ -385,18 +410,13 @@ async function editCard(p) {
 function refreshRunning() {
   const ul = $('#runningList');
   ul.innerHTML = '';
-  for (const p of state.panels.values()) {
+  for (const p of allPanels.values()) {
     if (p.model.kind !== 'agent') continue;
     const li = document.createElement('li');
-    li.textContent = p.model.title;
-    li.style.setProperty('--dot', p.session ? `var(--${p.model.agent})` : 'transparent');
+    li.textContent = p.model.title + (p.canvas !== state.canvas ? `  · ${p.canvas}` : '');
+    li.style.setProperty('--dot', p.session ? (AGENT_COLORS[p.model.agent] || 'var(--shell)') : 'transparent');
     li.title = p.session ? 'Running' : 'Exited';
-    li.onclick = () => {
-      const r = viewport.getBoundingClientRect(), m = p.model, z = state.view.z;
-      state.view.x = r.width / 2 - (m.x + m.w / 2) * z;
-      state.view.y = r.height / 2 - (m.y + m.h / 2) * z;
-      applyView(); saveCanvas(); focusPanel(p); p.term?.focus();
-    };
+    li.onclick = async () => { if (p.canvas !== state.canvas) await openCanvas(p.canvas); panTo(p); };
     ul.appendChild(li);
   }
   if (!ul.children.length) ul.innerHTML = '<li style="color:var(--muted);cursor:default">No agents</li>';
@@ -443,8 +463,124 @@ function modal(title, fields) {
   });
 }
 
+// ---------------- assistant ----------------
+async function openAssistant(choose = false) {
+  const existing = [...state.panels.values()].find((p) => p.model.assistant);
+  if (existing && !choose) { panTo(existing); return existing; }
+  let agent = null;
+  try { agent = localStorage.getItem('assistantAgent'); } catch {}
+  if (!agent || choose) {
+    const res = await modal('Assistant', [
+      { name: 'agent', label: 'Which AI runs the assistant?', type: 'select', options: builderOptions(), value: agent || 'claude' },
+    ]);
+    if (!res) return;
+    agent = res.agent;
+    try { localStorage.setItem('assistantAgent', agent); } catch {}
+  }
+  const r = viewport.getBoundingClientRect();
+  const tl = screenToWorld(r.left + 30, r.top + 70);
+  return createAgent({
+    agent, cwd: await api.assistantDir(), title: '✦ Assistant', assistant: true,
+    x: Math.round(tl.x), y: Math.round(tl.y), w: 640, h: 520,
+  });
+}
+function panTo(p) {
+  const r = viewport.getBoundingClientRect(), m = p.model, z = state.view.z;
+  state.view.x = r.width / 2 - (m.x + m.w / 2) * z;
+  state.view.y = r.height / 2 - (m.y + m.h / 2) * z;
+  applyView(); saveCanvas(); focusPanel(p); p.term?.focus();
+}
+
+// ---------------- deck bridge ops (run by agents via the `deck` CLI) ----------------
+const opPanel = (id) => {
+  const p = allPanels.get(id);
+  if (!p) throw new Error('No panel with id ' + id + ' (run deck status)');
+  return p;
+};
+const DECK_OPS = {
+  async status() {
+    const act = await api.ptyActivity();
+    const now = Date.now();
+    const panels = [...allPanels.values()].map(({ model: m, session, canvas }) => ({
+      id: m.id, kind: m.kind, canvas, agent: m.agent, title: m.title, cwd: m.cwd || undefined, file: m.file,
+      running: m.kind === 'agent' ? !!session : undefined,
+      busy: m.kind === 'agent' && session ? now - (act[session] || 0) < 4000 : undefined,
+      x: m.x, y: m.y, w: m.w, h: m.h,
+    }));
+    return { canvas: state.canvas, panels };
+  },
+  agents: () => ({ list: Object.entries(AGENTS).filter(([k]) => k !== 'custom').map(([id, name]) => `${id.padEnd(12)} ${name}`) }),
+  async spawn(o, caller) {
+    const callerPanel = caller && state.panels.get(caller);
+    const near = callerPanel ? { x: callerPanel.model.x + callerPanel.model.w + 40 + Math.floor(Math.random() * 60), y: callerPanel.model.y + Math.floor(Math.random() * 60) } : {};
+    const p = await createAgent({
+      agent: o.agent || 'claude', cwd: o.cwd && o.cwd !== true ? String(o.cwd) : '', title: o.title, prompt: o.prompt === true ? undefined : o.prompt,
+      command: o.command, x: o.x ?? near.x, y: o.y ?? near.y, w: o.w, h: o.h,
+    });
+    if (p?.error) throw new Error(p.error);
+    return { id: p.model.id, title: p.model.title };
+  },
+  async send(o) {
+    const p = opPanel(o.id);
+    if (!p.session) throw new Error('Agent has exited');
+    await api.ptySend(p.session, String(o.text ?? ''));
+    return { sent: true };
+  },
+  async read(o) {
+    const p = opPanel(o.id);
+    if (!p.session) throw new Error('Agent has exited');
+    return { text: await api.ptyTail(p.session, o.lines || 60) };
+  },
+  close(o) { opPanel(o.id); removePanel(o.id); return { closed: o.id }; },
+  async note(o) {
+    const p = await createNote(o.x, o.y);
+    p.model.title = o.title || 'Note';
+    p.el.querySelector('.title').textContent = p.model.title;
+    const text = typeof o.text === 'string' ? o.text.replace(/\\n/g, '\n') : `# ${p.model.title}\n`;
+    await api.write(p.model.file, text);
+    p.body.innerHTML = ''; p.actions.querySelector('[title^="Toggle"]')?.remove();
+    await mountNote(p, false);
+    saveCanvas();
+    return { id: p.model.id, file: await api.absPath(p.model.file) };
+  },
+  async card(o, caller) {
+    const name = o.name && o.name !== true ? String(o.name) : 'Card';
+    let base = slug(name), file = `${base}.html`, n = 2;
+    while (await api.exists('cards/' + file)) file = `${base}-${n++}.html`;
+    const w = o.w || 440, h = o.h || 340;
+    const cp = caller && state.panels.get(caller);
+    const pos = o.x != null ? { x: o.x, y: o.y } : cp ? { x: cp.model.x + cp.model.w + 40, y: cp.model.y } : centerSpot(w, h);
+    const p = await addPanel({ id: uid(), kind: 'card', title: name, file: 'cards/' + file, x: pos.x, y: pos.y, w, h });
+    return { id: p.model.id, path: await api.absPath('cards/' + file), text: await api.absPath('cards/' + file) };
+  },
+  place(o) {
+    const p = opPanel(o.id);
+    for (const k of ['x', 'y', 'w', 'h']) if (typeof o[k] === 'number') p.model[k] = o[k];
+    place(p); saveCanvas();
+    return { id: o.id };
+  },
+  async focus(o) { const p = opPanel(o.id); if (p.canvas !== state.canvas) await openCanvas(p.canvas); panTo(p); return { id: o.id }; },
+  async canvases() { return { list: await api.canvasList() }; },
+  async canvas(o) {
+    const name = String(o.name || '').replace(/[\\/:*?"<>|]/g, '-').trim();
+    if (!name) throw new Error('Canvas name required');
+    await openCanvas(name);
+    return { canvas: name };
+  },
+  vault: () => ({ text: vaultDir }),
+};
+api.onDeckOp(async (reqId, op, caller) => {
+  try {
+    const fn = DECK_OPS[op.op];
+    if (!fn) throw new Error(`Unknown command "${op.op}". Run deck --help`);
+    api.deckResult(reqId, { ok: true, ...(await fn(op, caller)) });
+  } catch (e) {
+    api.deckResult(reqId, { ok: false, error: e.message || String(e) });
+  }
+});
+
 // ---------------- toolbar & boot ----------------
-document.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => ({ agent: createAgent, note: () => createNote(), card: createCard })[b.dataset.add]());
+document.querySelectorAll('[data-add]').forEach((b) => b.onclick = (e) => ({ agent: () => createAgent(), note: () => createNote(), card: createCard, assistant: () => openAssistant(e.shiftKey) })[b.dataset.add]());
 $('#newCanvas').onclick = async () => {
   const res = await modal('New canvas', [{ name: 'name', label: 'Name', type: 'text', value: '' }]);
   if (res && res.name.trim()) openCanvas(res.name.trim().replace(/[\\/:*?"<>|]/g, '-'));
@@ -452,7 +588,11 @@ $('#newCanvas').onclick = async () => {
 $('#changeVault').onclick = async () => {
   await saveNow();
   const v = await api.vaultChoose();
-  if (v) { state.canvas = null; boot(); }
+  if (v) {
+    for (const id of [...allPanels.keys()]) removePanel(id, { silent: true });
+    state.panels = new Map(); canvasCache.clear(); state.canvas = null;
+    boot();
+  }
 };
 $('#vaultPath').onclick = () => api.reveal(vaultDir);
 
@@ -480,6 +620,9 @@ api.version().then((v) => { $('#version').textContent = 'v' + v; });
 api.updateGet().then(showUpdate);
 
 async function boot() {
+  const list = await api.agentsList();
+  AGENTS = Object.fromEntries(list.map((a) => [a.id, a.name]));
+  AGENT_COLORS = Object.fromEntries(list.map((a) => [a.id, a.color]));
   vaultDir = await api.vaultGet();
   $('#vaultPath').textContent = vaultDir;
   const names = await refreshCanvasList();
