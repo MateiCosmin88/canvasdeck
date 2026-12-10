@@ -1,5 +1,7 @@
 // CanvasDeck main process: vault files, terminals (node-pty), card file watching.
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session } = require('electron');
+const https = require('https');
+const { execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -249,7 +251,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1500, height: 950, backgroundColor: '#0f1115', title: 'CanvasDeck',
     autoHideMenuBar: true, icon: path.join(__dirname, 'renderer', 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, webviewTag: true },
   });
   // Kill terminals only when the main page reloads (Ctrl+R), not when a card iframe loads.
   win.webContents.on('did-start-navigation', (e, _url, isInPlace, isMainFrame) => {
@@ -264,7 +266,116 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
 }
 
+// Browser panels (<webview>): no Node, own persistent session; sign-in popups open in small windows.
+app.on('web-contents-created', (_e, wc) => {
+  if (wc.getType() !== 'webview') return;
+  wc.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true } };
+    return { action: 'deny' };
+  });
+});
+app.on('will-attach-webview', () => {});
+
+// ---------- vault listing / binary writes ----------
+ipcMain.handle('vault:list', () => {
+  const out = [];
+  const walk = (dir, rel, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith('.') || (depth === 0 && e.name === 'canvases')) continue;
+      const r = rel ? rel + '/' + e.name : e.name;
+      if (e.isDirectory()) { if (depth < 4) walk(path.join(dir, e.name), r, depth + 1); }
+      else if (!e.name.endsWith('.sketch.png')) out.push(r);
+      if (out.length > 3000) return;
+    }
+  };
+  walk(vault, '', 0);
+  return out.sort();
+});
+ipcMain.handle('file:writeBase64', (_e, rel, b64) => {
+  const f = inVault(rel);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, Buffer.from(b64, 'base64'));
+  return f;
+});
+ipcMain.handle('shell:openExternal', (_e, url) => /^https?:/.test(url) && shell.openExternal(url));
+ipcMain.handle('shell:openPath', (_e, p) => shell.openPath(p));
+
+// ---------- voice typing: local whisper.cpp (downloaded on first use, runs offline) ----------
+const voiceDir = () => path.join(app.getPath('userData'), 'voice');
+const MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin';
+const WHISPER_ZIP = 'https://github.com/ggml-org/whisper.cpp/releases/download/v1.7.6/whisper-bin-x64.zip';
+function findExe(dir) {
+  const names = ['whisper-cli.exe', 'main.exe', 'whisper-cli', 'main'];
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop();
+    let ents = [];
+    try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
+    for (const n of names) if (ents.some((e) => e.isFile() && e.name === n)) return path.join(d, n);
+    for (const e of ents) if (e.isDirectory()) stack.push(path.join(d, e.name));
+  }
+  return null;
+}
+function voiceStatus() {
+  const exe = process.env.DECK_WHISPER || findExe(path.join(voiceDir(), 'bin'));
+  const model = path.join(voiceDir(), 'ggml-base.bin');
+  return { ready: !!exe && fs.existsSync(model), exe, model, supported: isWin || !!process.env.DECK_WHISPER };
+}
+function download(url, dest, onProgress, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    https.get(url, { headers: { 'User-Agent': 'CanvasDeck' } }, (res) => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects < 8) {
+        res.resume();
+        return resolve(download(new URL(res.headers.location, url).href, dest, onProgress, redirects + 1));
+      }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error(`HTTP ${res.statusCode} for ${url}`)); }
+      const total = Number(res.headers['content-length']) || 0;
+      let got = 0;
+      const tmp = dest + '.part';
+      const f = fs.createWriteStream(tmp);
+      res.on('data', (c) => { got += c.length; onProgress?.(total ? got / total : 0); });
+      res.pipe(f);
+      f.on('finish', () => f.close(() => { fs.renameSync(tmp, dest); resolve(dest); }));
+      f.on('error', reject);
+    }).on('error', reject);
+  });
+}
+ipcMain.handle('voice:status', () => voiceStatus());
+ipcMain.handle('voice:setup', async () => {
+  const st = voiceStatus();
+  if (st.ready) return st;
+  if (!st.supported) throw new Error('Voice typing setup is only automatic on Windows');
+  fs.mkdirSync(voiceDir(), { recursive: true });
+  const send = (stage, p) => win?.webContents.send('voice:progress', { stage, p });
+  if (!st.exe) {
+    const zip = path.join(voiceDir(), 'whisper.zip');
+    await download(WHISPER_ZIP, zip, (p) => send('engine', p));
+    await new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-Command',
+      `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${path.join(voiceDir(), 'bin')}' -Force`], (e) => e ? rej(e) : res()));
+    fs.unlinkSync(zip);
+  }
+  if (!fs.existsSync(st.model)) await download(MODEL_URL, st.model, (p) => send('model', p));
+  return voiceStatus();
+});
+ipcMain.handle('voice:transcribe', async (_e, wavB64) => {
+  const st = voiceStatus();
+  if (!st.ready) throw new Error('Voice typing is not set up');
+  const wav = path.join(os.tmpdir(), `deck-voice-${Date.now()}.wav`);
+  fs.writeFileSync(wav, Buffer.from(wavB64, 'base64'));
+  try {
+    const text = await new Promise((res, rej) => execFile(st.exe,
+      ['-m', st.model, '-f', wav, '-l', 'auto', '-nt', '-np', '-t', String(Math.max(2, Math.min(8, os.cpus().length - 1)))],
+      { windowsHide: true, timeout: 120000, maxBuffer: 4 << 20 }, (e, out) => e ? rej(e) : res(out)));
+    return text.replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
+  } finally { try { fs.unlinkSync(wav); } catch {} }
+});
+
 app.whenReady().then(() => {
+  // Microphone for voice typing (only our own window asks).
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && wc === win?.webContents));
+  session.defaultSession.setPermissionCheckHandler((wc, perm) => perm !== 'media' || wc === win?.webContents);
   setVault(loadConfig().vault || path.join(app.getPath('documents'), 'CanvasDeck Vault'));
   createWindow();
   try { setupBridge(); } catch (e) { console.error('bridge setup failed', e); }

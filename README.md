@@ -44,6 +44,13 @@ Terminals use `@lydell/node-pty`, which ships prebuilt binaries, so you don't ne
 | Full screen | ⤢ (Esc to restore) |
 | Copy / paste in a terminal | Ctrl+Shift+C / Ctrl+Shift+V |
 | Restart an agent | ↻ |
+| Command palette | **Ctrl+K**: search commands, canvases, every panel (on any canvas) and vault files |
+| Browser panel | **🌐 Browser** or Ctrl+Shift+B. 📱 toggles a phone-sized view. Ctrl+click a `localhost` link in a terminal to open it here. |
+| Sketch | **✏ Sketch**: pen, line, arrow, box, ellipse, text, eraser (keys V P L A R O T E). **➜ Agent** types the PNG path into an agent so it can build what you drew. |
+| Files | The sidebar **Files** list shows everything in the vault. Click to open: `.md` as a note, `.html` as a card, `.sketch` as a sketch, anything else in its default app. |
+| Voice typing | Hold **Ctrl+Shift+Space** and talk, or tap it to start/stop (Esc cancels). The text is typed into the agent you last clicked. Runs offline with whisper.cpp, downloaded on first use (~150 MB). |
+
+Other shortcuts (when you're not typing in a panel): Ctrl+N new agent, Ctrl+B hide sidebar, Ctrl+= / Ctrl+- / Ctrl+0 zoom, F6 / Shift+F6 next / previous agent, Delete closes the selected panel.
 
 The sidebar lists your canvases and agents. Click an agent to jump to it.
 
@@ -76,6 +83,7 @@ By default the vault is `Documents\CanvasDeck Vault`. Use **Change vault…** to
 canvases/<name>.json   layout of each canvas (panel positions, agent, folder)
 notes/<id>.md          notes
 cards/<name>.html      live cards
+sketches/<id>.sketch   sketches (one shape per line) + <id>.sketch.png
 ```
 
 Closing a panel removes it from the canvas but leaves its file in the vault.
@@ -84,7 +92,8 @@ Closing a panel removes it from the canvas but leaves its file in the vault.
 
 - `src/main.js`: window, vault file access (restricted to the vault folder), pty terminals, and the watcher on the cards folder
 - `src/preload.js`: the IPC bridge (`window.api`)
-- `src/renderer/app.js`: canvas, panels, terminals (xterm.js), notes (marked), cards (sandboxed iframes)
+- `src/renderer/app.js`: canvas, panels, terminals (xterm.js), notes (marked), cards (sandboxed iframes), deck ops
+- `src/renderer/web.js`, `sketch.js`, `files.js`, `voice.js`, `palette.js`: browser panel, sketch panel, file sidebar, voice typing, Ctrl+K palette + shortcuts
 
 ## Known limits
 

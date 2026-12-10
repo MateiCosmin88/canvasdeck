@@ -15,6 +15,9 @@
     <ul id="canvasList"></ul>
     <div class="section-title">Running</div>
     <ul id="runningList"></ul>
+    <div class="section-title">Files <button id="refreshFiles" title="Refresh">⟳</button></div>
+    <input id="fileFilter" placeholder="Filter vault files…" spellcheck="false" />
+    <ul id="fileList"></ul>
     <div class="vault">
       <div class="section-title">Vault</div>
       <div id="vaultPath" title="Click to open in Explorer"></div>
@@ -32,6 +35,10 @@
       <button data-add="agent">＋ Agent</button>
       <button data-add="note">＋ Note</button>
       <button data-add="card">＋ Card</button>
+      <button data-add="sketch">✏ Sketch</button>
+      <button data-add="web" title="Browser panel (Ctrl+Shift+B)">🌐 Browser</button>
+      <button id="micBtn" title="Voice typing into the selected agent (Ctrl+Shift+Space)">🎤</button>
+      <button id="openPalette" title="Command palette (Ctrl+K)">⌘ Ctrl+K</button>
       <span class="sep"></span>
       <button id="zoomOut">−</button>
       <span id="zoomLabel">100%</span>
@@ -40,7 +47,7 @@
       <span id="canvasName"></span>
     </div>
     <div id="viewport"><div id="world"></div></div>
-    <div id="hint">Drag empty space to pan · Ctrl+scroll to zoom · Double-click empty space for a note</div>
+    <div id="hint">Drag empty space to pan · Ctrl+scroll to zoom · Double-click empty space for a note · Ctrl+K for everything</div>
   </main>
 
   <div id="updateBanner" hidden>
@@ -54,6 +61,12 @@
   <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
   <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
   <script src="../../node_modules/marked/lib/marked.umd.js"></script>
+  <script src="../../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
   <script src="app.js"></script>
+  <script src="web.js"></script>
+  <script src="sketch.js"></script>
+  <script src="files.js"></script>
+  <script src="voice.js"></script>
+  <script src="palette.js"></script>
 </body>
 </html>

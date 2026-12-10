@@ -4,6 +4,7 @@ const viewport = $('#viewport');
 const world = $('#world');
 const maxLayer = $('#maxLayer');
 
+const PANEL_KINDS = {}; // extra panel types register here: { mount(p, opts), create(opts) }
 let AGENTS = { claude: 'Claude Code', codex: 'Codex', shell: 'Shell' }; // id -> name (loaded from main)
 let AGENT_COLORS = {};
 const BUILDERS = ['claude', 'codex', 'gemini', 'copilot', 'opencode'];
@@ -93,7 +94,23 @@ function screenToWorld(sx, sy) {
 function centerSpot(w, h, offsetX = 0) {
   const r = viewport.getBoundingClientRect();
   const c = screenToWorld(r.left + r.width / 2, r.top + r.height / 2);
-  return { x: Math.round(c.x - w / 2 + offsetX), y: Math.round(c.y - h / 2) };
+  const base = { x: Math.round(c.x - w / 2 + offsetX), y: Math.round(c.y - h / 2) };
+  // Find the nearest free spot (spiral outwards) so new panels don't land on top of existing ones.
+  const gap = 24, boxes = [...state.panels.values()].map((p) => p.model);
+  const free = (x, y) => boxes.every((b) => x + w + gap <= b.x || b.x + b.w + gap <= x || y + h + gap <= b.y || b.y + b.h + gap <= y);
+  if (free(base.x, base.y)) return base;
+  const step = 60;
+  for (let ring = 1; ring < 40; ring++) {
+    let best = null;
+    for (let i = -ring; i <= ring; i++) for (const [dx, dy] of [[i, -ring], [i, ring], [-ring, i], [ring, i]]) {
+      const x = base.x + dx * step, y = base.y + dy * step;
+      if (!free(x, y)) continue;
+      const d = Math.hypot(dx * 1.6, dy);  // prefer sideways (screens are wide)
+      if (!best || d < best.d) best = { x, y, d };
+    }
+    if (best) return { x: best.x, y: best.y };
+  }
+  return base;
 }
 
 viewport.addEventListener('mousedown', (e) => {
@@ -148,6 +165,7 @@ async function addPanel(model, opts = {}) {
   if (model.kind === 'agent') mountAgent(p, opts.prompt);
   if (model.kind === 'note') await mountNote(p, opts.edit);
   if (model.kind === 'card') await mountCard(p);
+  if (PANEL_KINDS[model.kind]) await PANEL_KINDS[model.kind].mount(p, opts);
   addAction(p, '⤢', 'Maximize (Esc to restore)', () => toggleMax(p));
   addAction(p, '✕', 'Close panel (files stay in the vault)', () => removePanel(model.id));
   focusPanel(p);
@@ -250,6 +268,12 @@ function mountAgent(p, prompt) {
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
+  // Ctrl+click links: localhost opens in a browser panel, everything else in your normal browser.
+  term.loadAddon(new WebLinksAddon.WebLinksAddon((ev, url) => {
+    if (!ev.ctrlKey) return;
+    if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:|\/|$)/.test(url) && typeof createWeb === 'function') createWeb(url, p);
+    else api.openExternal(url);
+  }));
   term.open(host);
   p.term = term; p.fit = fit;
   term.onData((d) => p.session && api.ptyWrite(p.session, d));
@@ -429,6 +453,7 @@ function modal(title, fields) {
     form.innerHTML = `<h3></h3>`;
     form.querySelector('h3').textContent = title;
     for (const f of fields) {
+      if (f.type === 'info') { const d = document.createElement('div'); d.className = 'info'; d.textContent = f.label; form.appendChild(d); continue; }
       const label = document.createElement('label');
       label.textContent = f.label;
       let input;
@@ -451,7 +476,7 @@ function modal(title, fields) {
       form.appendChild(label);
     }
     const btns = document.createElement('div'); btns.className = 'btns';
-    btns.innerHTML = `<button type="button" class="cancel">Cancel</button><button type="submit" class="primary">Create</button>`;
+    btns.innerHTML = `<button type="button" class="cancel">Cancel</button><button type="submit" class="primary">${fields.every((f) => f.type === 'info') ? 'OK' : 'Create'}</button>`;
     form.appendChild(btns);
     const close = (v) => { box.hidden = true; form.onsubmit = null; removeEventListener('keydown', esc, true); resolve(v); };
     const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(null); } };
@@ -580,7 +605,7 @@ api.onDeckOp(async (reqId, op, caller) => {
 });
 
 // ---------------- toolbar & boot ----------------
-document.querySelectorAll('[data-add]').forEach((b) => b.onclick = (e) => ({ agent: () => createAgent(), note: () => createNote(), card: createCard, assistant: () => openAssistant(e.shiftKey) })[b.dataset.add]());
+document.querySelectorAll('[data-add]').forEach((b) => b.onclick = (e) => ({ agent: () => createAgent(), note: () => createNote(), card: createCard, sketch: () => createSketch(), web: () => createWeb(), assistant: () => openAssistant(e.shiftKey) })[b.dataset.add]());
 $('#newCanvas').onclick = async () => {
   const res = await modal('New canvas', [{ name: 'name', label: 'Name', type: 'text', value: '' }]);
   if (res && res.name.trim()) openCanvas(res.name.trim().replace(/[\\/:*?"<>|]/g, '-'));
@@ -630,4 +655,4 @@ async function boot() {
   try { last = localStorage.getItem('lastCanvas'); } catch {}
   await openCanvas(names.includes(last) ? last : names[0] || 'Main');
 }
-boot();
+// boot() is called from palette.js, the last script, so every panel type is registered first.

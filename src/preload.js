@@ -29,5 +29,13 @@ contextBridge.exposeInMainWorld('api', {
   assistantDir: () => ipcRenderer.invoke('assistant:dir'),
   onDeckOp: (cb) => ipcRenderer.on('deck:op', (_e, reqId, op, caller) => cb(reqId, op, caller)),
   deckResult: (reqId, result) => ipcRenderer.send('deck:op-result', reqId, result),
+  vaultList: () => ipcRenderer.invoke('vault:list'),
+  writeBase64: (rel, b64) => ipcRenderer.invoke('file:writeBase64', rel, b64),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  openPath: (p) => ipcRenderer.invoke('shell:openPath', p),
+  voiceStatus: () => ipcRenderer.invoke('voice:status'),
+  voiceSetup: () => ipcRenderer.invoke('voice:setup'),
+  voiceTranscribe: (b64) => ipcRenderer.invoke('voice:transcribe', b64),
+  onVoiceProgress: (cb) => ipcRenderer.on('voice:progress', (_e, s) => cb(s)),
   onCardChanged: (cb) => ipcRenderer.on('card:changed', (_e, rel) => cb(rel)),
 });
